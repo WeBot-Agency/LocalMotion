@@ -4,7 +4,7 @@
 
 # 🚂 LocalMotion
 
-**Know You Can.** — *Keeping Local AI in motion.*
+**Know You Can.**
 
 A local inference engine & harness manager for macOS.
 Single-file Python server, stdlib only, no dependencies.
