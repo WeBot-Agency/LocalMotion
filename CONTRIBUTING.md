@@ -57,7 +57,8 @@ Thanks for your interest in improving LocalMotion!
   summary (Critical / Warnings / Suggestions / Looks Good) as a PR comment.
   It always submits as a plain comment — it never approves, requests changes,
   or merges; its findings are advisory to the human reviewer.
-- A separate PR-analysis workflow posts a file-level summary of each PR.
+- A separate PR-analysis workflow posts a file-level summary of each PR; it
+  can also be re-triggered manually via `workflow_dispatch` with a PR number.
 - Merging is done by a human, after review. There is no path — automatic or
   otherwise — that merges without a maintainer looking first.
 
