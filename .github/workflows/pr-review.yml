@@ -94,7 +94,7 @@ jobs:
 
             if (inline.length > 0) {
               try {
-                await github.rest.pulls.create_review({
+                await github.request('POST /repos/{owner}/{repo}/pulls/{pull_number}/reviews', {
                   owner, repo, pull_number: pr.number,
                   commit_id: pr.head.sha,
                   event: 'COMMENT',
