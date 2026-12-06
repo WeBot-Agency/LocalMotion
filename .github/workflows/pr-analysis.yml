@@ -1,0 +1,77 @@
+name: PR analysis
+
+# Posts a review-aid summary on every pull request.
+# This workflow NEVER merges anything — merging is human-only (see CONTRIBUTING.md).
+
+on:
+  pull_request_target:
+    types: [opened, reopened, synchronize]
+
+permissions:
+  pull-requests: write
+  contents: read
+
+jobs:
+  analyze:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Summarize the pull request
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const pr = context.payload.pull_request;
+            const files = await github.paginate(github.rest.pulls.listFiles, {
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: pr.number,
+              per_page: 100,
+            });
+            const lines = files.map(f =>
+              `- \`${f.filename}\` (+${f.additions}/-${f.deletions})`
+            ).join('\n') || '- (no file changes)';
+
+            const touchesServer = files.some(f => f.filename === 'server.py');
+            const touchesApi = files.some(f =>
+              /server\.py$/.test(f.filename) || /frameworks\.py$/.test(f.filename));
+
+            const body = [
+              '## PR analysis (automated, informational)',
+              '',
+              `**Files changed:** ${files.length}`,
+              lines,
+              '',
+              '### Review checkpoints',
+              touchesApi
+                ? '- ⚠️ This PR touches server-side code. Verify no endpoint, payload or behavior changed unless that is the stated purpose.'
+                : '- No server-side code touched.',
+              '- Confirm no secrets, tokens, personal paths, `config.json`, logs or backups are included.',
+              '- Confirm the server still starts and `GET /api/engines` responds (or the change is docs-only).',
+              '',
+              '> Reminder: **no auto-merge**. A human maintainer must review and merge this PR.',
+            ].join('\n');
+
+            // Update our own previous comment instead of spamming
+            const { data: comments } = await github.rest.issues.listComments({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: pr.number,
+              per_page: 100,
+            });
+            const marker = '<!-- pr-analysis -->';
+            const existing = comments.find(c => c.body && c.body.includes(marker));
+            const full = `${marker}\n${body}`;
+            if (existing) {
+              await github.rest.issues.updateComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                comment_id: existing.id,
+                body: full,
+              });
+            } else {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: pr.number,
+                body: full,
+              });
+            }

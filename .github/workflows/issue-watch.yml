@@ -1,0 +1,40 @@
+name: Issue watch
+
+# Labels and triages new issues so maintainers notice them quickly.
+# Informational only — never closes, never merges, never acts on issue content.
+
+on:
+  issues:
+    types: [opened, reopened]
+
+permissions:
+  issues: write
+
+jobs:
+  triage:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Flag new issue for maintainer review
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const issue = context.payload.issue;
+            await github.rest.issues.addLabels({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: issue.number,
+              labels: ['needs-triage'],
+            });
+            await github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: issue.number,
+              body: [
+                '<!-- issue-watch -->',
+                'Thanks for the report! A maintainer will review this issue.',
+                '',
+                'If this is a bug, please include: what you did, what happened,',
+                'the relevant lines from `logs/stderr.log`, and your macOS/Python version.',
+                'Do not post secrets, tokens or personal file contents.',
+              ].join('\n'),
+            });

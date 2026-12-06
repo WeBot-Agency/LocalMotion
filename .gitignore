@@ -1,0 +1,16 @@
+# Runtime state — never commit
+config.json
+logs/
+__pycache__/
+*.pyc
+.DS_Store
+
+# Local backups and ops artifacts
+tools/*.bak-*
+tools/ops_patch_*.py
+tools/removal-log.txt
+tools/*.png
+
+# Agent/session scratch (local only)
+.pi/
+.context/
