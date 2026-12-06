@@ -49,7 +49,17 @@ Thanks for your interest in improving LocalMotion!
 - A maintainer reviews every PR and comments or requests changes.
 - CI runs a secret scan and a syntax check on each PR (see
   `.github/workflows/`); a failing check blocks merge.
-- A PR-analysis workflow posts a summary of each PR's changes to help review.
+- An automated code-review workflow reviews every PR before a human looks at
+  it: it runs the project's review checklist (secrets, conflict markers, debug
+  statements, shell execution on dynamic input, hardcoded credentials, large
+  diffs, server-behavior and README staleness checkpoints), leaves **inline
+  comments on the changed lines** with findings, and posts a structured
+  summary (Critical / Warnings / Suggestions / Looks Good) as a PR comment.
+  It always submits as a plain comment — it never approves, requests changes,
+  or merges; its findings are advisory to the human reviewer.
+- An automated PR-analysis workflow posts a file-level summary of each PR's
+  changes to help review. It can also be re-triggered manually via
+  `workflow_dispatch` with a PR number.
 - Merging is done by a human, after review. There is no path — automatic or
   otherwise — that merges without a maintainer looking first.
 
