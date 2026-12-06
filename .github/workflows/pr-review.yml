@@ -9,6 +9,11 @@ name: PR code review
 on:
   pull_request_target:
     types: [opened, reopened, synchronize]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: Pull request number to review
+        required: true
 
 permissions:
   pull-requests: write
@@ -19,10 +24,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Automated code review
+        env:
+          PR_NUMBER: ${{ github.event.inputs.pr_number }}
         uses: actions/github-script@v7
         with:
           script: |
-            const pr = context.payload.pull_request;
+            const pr = context.payload.pull_request || (await github.rest.pulls.get({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: Number(process.env.PR_NUMBER),
+            })).data;
             const owner = context.repo.owner, repo = context.repo.repo;
 
             // --- Gather PR context -------------------------------------
