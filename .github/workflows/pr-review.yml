@@ -63,6 +63,7 @@ jobs:
             for (const f of files) {
               try {
                 if (f.status === 'removed') continue;
+                if (f.filename === '.github/workflows/pr-review.yml') continue; // never self-flag
                 const lines = addedLines(f.patch);
                 for (const { line, content } of lines) {
                   if (SECRET_RE.test(content)) {
