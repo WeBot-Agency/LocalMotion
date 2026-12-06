@@ -1,6 +1,6 @@
 # LocalMotion Agent Skill
 
-**LocalMotion — Know You Can.** Keeping Local AI in motion.
+**LocalMotion — Know You Can.**
 
 This file is the reference for any AI agent asked to help set up or operate
 LocalMotion (the local inference engine manager). LocalMotion runs on
