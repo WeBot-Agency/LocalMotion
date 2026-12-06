@@ -1,0 +1,190 @@
+name: PR code review
+
+# Structured pre-human code review of every pull request, following the
+# github-code-review approach: checklist-driven analysis, inline comments on
+# changed lines, and a Critical / Warnings / Suggestions / Looks Good summary.
+# This workflow NEVER merges and NEVER approves — a human maintainer must
+# review and merge (see CONTRIBUTING.md). It always submits as COMMENT.
+
+on:
+  pull_request_target:
+    types: [opened, reopened, synchronize]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: Pull request number to review
+        required: true
+
+permissions:
+  pull-requests: write
+  contents: read
+
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Automated code review
+        env:
+          PR_NUMBER: ${{ github.event.inputs.pr_number }}
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const pr = context.payload.pull_request || (await github.rest.pulls.get({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: Number(process.env.PR_NUMBER),
+            })).data;
+            const owner = context.repo.owner, repo = context.repo.repo;
+
+            // --- Gather PR context -------------------------------------
+            const files = await github.paginate(github.rest.pulls.listFiles, {
+              owner, repo, pull_number: pr.number, per_page: 100,
+            });
+            // --- Heuristic checks (github-code-review checklist) --------
+            const inline = [];   // {path, line, body}
+            const critical = [];
+            const warnings = [];
+            const suggestions = [];
+            const looksGood = [];
+
+            const SECRET_RE = /(ghp_[A-Za-z0-9]{36}|gho_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9]{20,}|hf_[A-Za-z0-9]{30,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----|xox[baprs]-[A-Za-z0-9-]{10,})/;
+            const STATE_FILES = /(^config\.json$|^logs\/|\.bak-|__pycache__|\.DS_Store$|removal-log\.txt$)/;
+
+            // Map a hunk's new-file line numbers back to content lines so
+            // inline comments land on real diff lines (GitHub rejects others).
+            function diffLines(patch) {
+              const map = new Map(); // new line number -> content
+              let newLine = 0;
+              for (const l of patch.split('\n')) {
+                const h = l.match(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
+                if (h) { newLine = parseInt(h[1], 10); continue; }
+                if (l.startsWith('+')) { map.set(newLine, l.slice(1)); newLine++; }
+                else if (!l.startsWith('-') && !l.startsWith('\\')) { newLine++; }
+              }
+              return map;
+            }
+
+            for (const f of files) {
+              // Runtime state / secrets must never be committed
+              if (STATE_FILES.test(f.filename)) {
+                const msg = `🔴 **Critical:** runtime state or backup file committed (\`${f.filename}\`). Remove it and add it to .gitignore.`;
+                critical.push(`**${f.filename}** — ${msg.replace(/🔴 \*\*Critical:\*\* /, '')}`);
+                if (f.patch) {
+                  const dl = diffLines(f.patch);
+                  for (const [ln, content] of dl) {
+                    if (SECRET_RE.test(content) || f.filename.endsWith('.bak') || f.filename.includes('.bak-')) {
+                      inline.push({ path: f.filename, line: ln, body: msg });
+                      break;
+                    }
+                  }
+                }
+                continue;
+              }
+
+              if (!f.patch) { suggestions.push(`**${f.filename}** — no textual patch available; review manually.`); continue; }
+              const dl = diffLines(f.patch);
+
+              for (const [ln, content] of dl) {
+                if (SECRET_RE.test(content)) {
+                  const msg = '🔴 **Critical:** added line matches a secret/credential pattern. Remove it before merge.';
+                  critical.push(`**${f.filename}:${ln}** — added line matches a secret pattern.`);
+                  inline.push({ path: f.filename, line: ln, body: msg });
+                }
+                if (/<<<<<|>>>>>|^=======$/.test(content)) {
+                  const msg = '🔴 **Critical:** merge conflict marker committed.';
+                  critical.push(`**${f.filename}:${ln}** — merge conflict marker.`);
+                  inline.push({ path: f.filename, line: ln, body: msg });
+                }
+                if (/console\.log\(|debugger;|breakpoint\(\)/.test(content)) {
+                  const msg = '⚠️ **Warning:** debug statement left in added code.';
+                  warnings.push(`**${f.filename}:${ln}** — debug statement.`);
+                  inline.push({ path: f.filename, line: ln, body: msg });
+                }
+                if (/TODO|FIXME|HACK|XXX/.test(content)) {
+                  suggestions.push(`**${f.filename}:${ln}** — TODO/FIXME marker in added code; confirm it is intentional.`);
+                }
+                if (/shell=True|os\.system\(|subprocess\.run\(.*f["']/.test(content)) {
+                  const msg = '⚠️ **Warning:** shell execution on a possibly dynamic string — verify the input cannot be user-controlled.';
+                  warnings.push(`**${f.filename}:${ln}** — shell execution on dynamic input.`);
+                  inline.push({ path: f.filename, line: ln, body: msg });
+                }
+                if (/password\s*=|api_key\s*=|token\s*=\s*["'][A-Za-z0-9]/.test(content)) {
+                  const msg = '⚠️ **Warning:** possible hardcoded credential — confirm this is not a real secret.';
+                  warnings.push(`**${f.filename}:${ln}** — possible hardcoded credential.`);
+                  inline.push({ path: f.filename, line: ln, body: msg });
+                }
+              }
+
+              const adds = f.additions, dels = f.deletions;
+              if (adds + dels > 800) {
+                suggestions.push(`**${f.filename}** — large change (+${adds}/-${dels}); consider splitting future PRs.`);
+              }
+            }
+
+            // --- Project-specific checkpoints ----------------------------
+            const touchesServer = files.some(f => f.filename === 'server.py');
+            const touchesApi = files.some(f => ['server.py', 'frameworks.py'].includes(f.filename));
+            if (touchesServer) {
+              suggestions.push('This PR touches `server.py` — verify no endpoint, payload or UI behavior changed unless that is the stated purpose, and that `GET /api/engines` still responds.');
+            } else {
+              looksGood.push('No server-side code touched.');
+            }
+            if (!files.some(f => f.filename === 'README.md' && (f.additions + f.deletions) > 0) && touchesApi) {
+              suggestions.push('Server behavior/code changed but README was not updated — check whether the README claims are now stale.');
+            }
+
+            // --- Submit as a COMMENT review (never APPROVE/REQUEST_CHANGES)
+            const headSha = pr.head.sha;
+            let reviewBody;
+            if (critical.length || warnings.length) {
+              reviewBody = `## Automated code review\n\n**Verdict: needs attention** — ${critical.length} critical, ${warnings.length} warning(s). See inline comments. This is advisory only; a human maintainer decides.`;
+            } else if (suggestions.length) {
+              reviewBody = `## Automated code review\n\n**Verdict: looks OK, with suggestions.** Advisory only; a human maintainer decides.`;
+            } else {
+              reviewBody = `## Automated code review\n\n**Verdict: no automated findings.** Advisory only; a human maintainer must still review and merge.`;
+            }
+
+            // Cap inline comments to avoid API limits (first 25)
+            const capped = inline.slice(0, 25);
+            try {
+              await github.rest.pulls.createReview({
+                owner, repo, pull_number: pr.number,
+                commit_id: headSha,
+                event: 'COMMENT',
+                body: reviewBody,
+                comments: capped.map(c => ({ path: c.path, line: c.line, side: 'RIGHT', body: c.body })),
+              });
+            } catch (e) {
+              core.warning(`Inline review failed (${e.message}); falling back to summary comment.`);
+            }
+
+            // --- Top-level summary comment (updated, not spammed) --------
+            const section = (title, items) =>
+              items.length ? `### ${title}\n` + items.map(i => `- ${i}`).join('\n') + '\n' : '';
+            const summary = [
+              '<!-- pr-code-review -->',
+              '## Code Review Summary',
+              '',
+              `**Verdict:** ${critical.length || warnings.length ? 'Needs attention' : (suggestions.length ? 'OK with suggestions' : 'No automated findings')} — ${critical.length} critical, ${warnings.length} warning(s), ${suggestions.length} suggestion(s), ${inline.length} inline comment(s).`,
+              '',
+              section('🔴 Critical', critical),
+              section('⚠️ Warnings', warnings),
+              section('💡 Suggestions', suggestions),
+              section('✅ Looks Good', looksGood),
+              '',
+              `**Files changed:** ${files.length}`,
+              files.map(f => `- \`${f.filename}\` (+${f.additions}/-${f.deletions})`).join('\n'),
+              '',
+              '> Advisory only. **No auto-merge**: a human maintainer must review and merge this PR.',
+            ].filter(Boolean).join('\n');
+
+            const { data: comments } = await github.rest.issues.listComments({
+              owner, repo, issue_number: pr.number, per_page: 100,
+            });
+            const marker = '<!-- pr-code-review -->';
+            const existing = comments.find(c => c.body && c.body.includes(marker));
+            if (existing) {
+              await github.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body: summary });
+            } else {
+              await github.rest.issues.createComment({ owner, repo, issue_number: pr.number, body: summary });
+            }
