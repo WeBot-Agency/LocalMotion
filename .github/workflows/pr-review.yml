@@ -1,0 +1,138 @@
+name: PR code review
+
+# Structured code review for every pull request (same-repo branches).
+# Reviews only: posts inline comments and a summary. NEVER approves,
+# requests changes, merges, or modifies anything but comments/reviews.
+# Human review is always required before merge (branch protection).
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout PR
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Structured review (inline comments + summary)
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const MARKER = '<!-- pr-review-summary -->';
+            const pr = context.payload.pull_request;
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+
+            // ---- gather changed files (paginated) ----
+            const files = await github.paginate(github.rest.pulls.listFiles, {
+              owner, repo, pull_number: pr.number, per_page: 100,
+            });
+
+            // ---- deterministic checks on added lines ----
+            const critical = [];   // security / correctness blockers
+            const warnings = [];
+            const suggestions = [];
+            const inline = [];     // {path, line, body} for the review
+
+            const SECRET_RE = /(ghp_[A-Za-z0-9]{36}|gho_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9]{20,}|hf_[A-Za-z0-9]{30,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----|xox[baprs]-[A-Za-z0-9-]{10,})/;
+            const CONFLICT_RE = /^(<{7}|={7}|>{7})( |$)/;
+            const DEBUG_RE = /(console\.log\(|debugger;|breakpoint\(\)|pdb\.set_trace\()/;
+            const TODO_RE = /(TODO|FIXME|HACK|XXX)[:\s]/;
+
+            function addedLines(patch) {
+              const out = [];
+              let newLine = 0;
+              for (const h of (patch || '').split('\n')) {
+                const m = h.match(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
+                if (m) { newLine = parseInt(m[1], 10); continue; }
+                if (h.startsWith('+')) { out.push({ line: newLine, content: h.slice(1) }); newLine++; }
+                else if (h.startsWith('-')) { /* removed line: left side only */ }
+                else if (h.startsWith(' ')) { newLine++; }
+              }
+              return out;
+            }
+
+            for (const f of files) {
+              try {
+                if (f.status === 'removed') continue;
+                const lines = addedLines(f.patch);
+                for (const { line, content } of lines) {
+                  if (SECRET_RE.test(content)) {
+                    critical.push({ file: f.filename, line, why: 'Possible secret material in added line.' });
+                    inline.push({ path: f.filename, line, body: '🔴 **Critical:** possible secret material on this line. Remove it and rotate the credential if it was ever real. (See CONTRIBUTING.md — secrets must never be committed.)' });
+                  } else if (CONFLICT_RE.test(content)) {
+                    critical.push({ file: f.filename, line, why: 'Merge conflict marker committed.' });
+                    inline.push({ path: f.filename, line, body: '🔴 **Critical:** merge conflict marker (`<<<<<<<`/`=======`/`>>>>>>>`) committed. Resolve before merge.' });
+                  } else if (DEBUG_RE.test(content)) {
+                    warnings.push({ file: f.filename, line, why: 'Debug statement left in code.' });
+                    inline.push({ path: f.filename, line, body: '⚠️ **Warning:** debug statement left in. Remove it or guard it.' });
+                  } else if (TODO_RE.test(content)) {
+                    suggestions.push({ file: f.filename, line, why: 'TODO/FIXME marker added.' });
+                    inline.push({ path: f.filename, line, body: '💡 **Suggestion:** TODO/FIXME marker added. Track it as an issue or resolve it before merge.' });
+                  }
+                }
+                if ((f.additions || 0) > 1000) {
+                  warnings.push({ file: f.filename, line: null, why: `Very large diff (+${f.additions}).` });
+                }
+              } catch (e) {
+                core.warning(`review check failed for ${f.filename}: ${e.message}`);
+              }
+            }
+
+            // ---- verdict: COMMENT event only, never approve/request-changes/merge ----
+            const verdict = critical.length ? 'Issues found — see inline comments.'
+              : (warnings.length ? 'Minor warnings — see inline comments.'
+              : 'No blocking findings.');
+
+            if (inline.length > 0) {
+              try {
+                await github.rest.pulls.create_review({
+                  owner, repo, pull_number: pr.number,
+                  commit_id: pr.head.sha,
+                  event: 'COMMENT',
+                  body: `Automated review: ${critical.length} critical, ${warnings.length} warning(s), ${suggestions.length} suggestion(s). This is a review aid only — a human maintainer must still approve before merge.`,
+                  comments: inline.slice(0, 50),
+                });
+              } catch (e) {
+                core.warning(`could not post inline review: ${e.message}`);
+              }
+            }
+
+            // ---- summary comment (marker-based: update in place on re-runs) ----
+            const fmt = (items) => items.map(i =>
+              `- **${i.file}${i.line ? ':' + i.line : ''}** — ${i.why}`).join('\n');
+            const body = [
+              MARKER,
+              '## Code Review Summary',
+              '',
+              `**Verdict:** ${verdict}`,
+              '',
+              critical.length ? `### 🔴 Critical\n${fmt(critical)}` : null,
+              warnings.length ? `### ⚠️ Warnings\n${fmt(warnings)}` : null,
+              suggestions.length ? `### 💡 Suggestions\n${fmt(suggestions)}` : null,
+              (critical.length + warnings.length + suggestions.length) === 0
+                ? '### ✅ Looks Good\n- No secret material, conflict markers, debug statements, or TODO markers in added lines.'
+                : null,
+              '',
+              `Checked ${files.length} changed file(s). Automated review aid — **not** an approval; a human maintainer must review and approve before merge.`,
+            ].filter(Boolean).join('\n');
+
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              owner, repo, issue_number: pr.number, per_page: 100,
+            });
+            const existing = comments.find(c => c.body && c.body.includes(MARKER));
+            if (existing) {
+              await github.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body });
+            } else {
+              await github.rest.issues.createComment({ owner, repo, issue_number: pr.number, body });
+            }
+
+            core.info(`review done: ${critical.length} critical, ${warnings.length} warnings, ${suggestions.length} suggestions, ${inline.length} inline comments`);
