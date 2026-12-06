@@ -40,11 +40,6 @@ jobs:
             const files = await github.paginate(github.rest.pulls.listFiles, {
               owner, repo, pull_number: pr.number, per_page: 100,
             });
-            const patchByFile = new Map();
-            for (const f of files) {
-              if (f.patch) patchByFile.set(f.filename, f.patch);
-            }
-
             // --- Heuristic checks (github-code-review checklist) --------
             const inline = [];   // {path, line, body}
             const critical = [];
