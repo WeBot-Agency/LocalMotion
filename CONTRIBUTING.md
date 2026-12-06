@@ -60,3 +60,12 @@ Thanks for your interest in improving LocalMotion!
 Use GitHub Issues. Include: what you did, what happened, the relevant lines
 from `logs/stderr.log`, and your macOS/Python version. Do not paste secrets,
 tokens or personal file contents into issue reports.
+
+## Code review
+
+Every pull request gets an automated structured review (`.github/workflows/pr-review.yml`):
+
+- It scans added lines for secret material, merge-conflict markers, debug statements, and TODO/FIXME markers.
+- It posts **inline comments** on flagged lines plus a **summary comment** (Critical / Warnings / Suggestions / Looks Good), updated in place on each push.
+- It is a review aid only: it never approves, never requests changes, and never merges. A human maintainer must approve before merge (branch protection enforces this).
+
