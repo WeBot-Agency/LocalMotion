@@ -4,9 +4,10 @@ Thanks for your interest in improving LocalMotion!
 
 ## Ground rules
 
-- **No auto-merge, ever.** Every pull request requires review by a project
-  maintainer (a human) before it is merged. Direct pushes to `main` are
-  blocked by branch protection. Do not ask to bypass this.
+- **No auto-merge, ever.** Every pull request is reviewed before it is
+  merged — automation never merges; a maintainer does. All changes land
+  through pull requests, and branch protection requires the secret-scan
+  check to pass before merge. Do not ask to bypass this.
 - **No functional surprises.** LocalMotion runs on people's machines managing
   live services. Changes must not alter endpoints, payloads or behavior
   unless the change is the point of the PR and is clearly described.
@@ -49,11 +50,11 @@ Thanks for your interest in improving LocalMotion!
 - A maintainer reviews every PR and comments or requests changes.
 - CI runs a secret scan and a syntax check on each PR (see
   `.github/workflows/`); a failing check blocks merge.
-- A PR-analysis workflow posts a file-level summary of each PR's changes to
-  help review. (Its automatic trigger is currently disabled on this repo —
-  see the note below — but the workflow file remains for manual re-runs.)
-- Merging is done by a human, after review. There is no path — automatic or
-  otherwise — that merges without a maintainer looking first.
+- The structured PR-review workflow posts a review summary on every pull
+  request (see Code review below). The earlier PR-analysis workflow was
+  removed; its review role is covered by `pr-review.yml`.
+- Merging is done by a maintainer, after review. There is no path —
+  automatic or otherwise — that merges without a maintainer looking first.
 
 ## Reporting issues
 
@@ -67,5 +68,5 @@ Every pull request gets an automated structured review (`.github/workflows/pr-re
 
 - It scans added lines for secret material, merge-conflict markers, debug statements, and TODO/FIXME markers.
 - It posts **inline comments** on flagged lines plus a **summary comment** (Critical / Warnings / Suggestions / Looks Good), updated in place on each push.
-- It is a review aid only: it never approves, never requests changes, and never merges. A human maintainer must approve before merge (branch protection enforces this).
+- It is a review aid only: it never approves, never requests changes, and never merges. A maintainer must review and approve before merge.
 

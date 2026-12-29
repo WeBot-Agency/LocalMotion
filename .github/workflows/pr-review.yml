@@ -99,7 +99,7 @@ jobs:
                   owner, repo, pull_number: pr.number,
                   commit_id: pr.head.sha,
                   event: 'COMMENT',
-                  body: `Automated review: ${critical.length} critical, ${warnings.length} warning(s), ${suggestions.length} suggestion(s). This is a review aid only — a human maintainer must still approve before merge.`,
+                  body: `Automated review: ${critical.length} critical, ${warnings.length} warning(s), ${suggestions.length} suggestion(s). This is a review aid only — a maintainer must still approve before merge.`,
                   comments: inline.slice(0, 50),
                 });
               } catch (e) {
@@ -123,7 +123,7 @@ jobs:
                 ? '### ✅ Looks Good\n- No secret material, conflict markers, debug statements, or TODO markers in added lines.'
                 : null,
               '',
-              `Checked ${files.length} changed file(s). Automated review aid — **not** an approval; a human maintainer must review and approve before merge.`,
+              `Checked ${files.length} changed file(s). Automated review aid — **not** an approval; a maintainer must review and approve before merge.`,
             ].filter(Boolean).join('\n');
 
             const comments = await github.paginate(github.rest.issues.listComments, {
