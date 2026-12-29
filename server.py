@@ -36,6 +36,65 @@ PORT = 8999
 CONFIG_PATH = Path(__file__).parent / "config.json"
 
 
+# ── Detection catalog (built-in presets for the Detection & Tracking UI) ──
+# Generic defaults only — NO personal paths here (server.py is mirrored to the
+# public repo). Tracked engines use their config.json entry; presets are for
+# fresh installs and re-tracking. Untracked engines keep their last config in
+# settings.catalog.stashed so untrack/retrack never loses user settings.
+_KNOWN_ENGINES = [
+    {"name": "ollama", "display_name": "Ollama",
+     "start_command": ["ollama", "serve"], "process_name": "ollama",
+     "status_port": 11434, "model_command": ["ollama", "list"],
+     "model_parse": "regex", "detect_binary": "ollama"},
+    {"name": "mlxlm", "display_name": "MLXLM",
+     "start_command": ["mlx_lm.server"], "process_name": "mlx_lm.server",
+     "status_port": 8080,
+     "model_command": ["python3", "-c", "import json,urllib.request; data=json.loads(urllib.request.urlopen('http://localhost:8080/v1/models').read()); [print(m['id']) for m in data.get('data',[])]"],
+     "model_parse": "text", "prefer_running_model": True,
+     "detect_binary": "mlx_lm.server"},
+    {"name": "mlx-serve", "display_name": "MLX-Serve",
+     "start_command": ["open", "-a", "MLX-Serve"], "process_name": "MLXCore",
+     "status_port": 11234,
+     "model_command": ["python3", "-c", "import json,urllib.request; data=json.loads(urllib.request.urlopen('http://localhost:11234/v1/models').read()); [print(m['id']) for m in data.get('data',[])]"],
+     "model_parse": "text", "prefer_running_model": False,
+     "detect_app": "/Applications/MLX-Serve.app"},
+    {"name": "llamacpp", "display_name": "llama.cpp",
+     "start_command": ["llama-server"], "process_name": "llama-server",
+     "status_port": None, "model_command": None, "model_parse": "regex",
+     "prefer_running_model": True,
+     "exclude_patterns": ["prism-llama", "ollama", "sha256-"],
+     "detect_binary": "llama-server"},
+    {"name": "kapitsa", "display_name": "Kapitsa",
+     "start_command": ["kapitsa", "serve"], "process_name": "kapitsa",
+     "status_port": 8008, "model_command": None, "model_parse": "text",
+     "prefer_running_model": False, "detect_binary": "kapitsa"},
+    {"name": "prism", "display_name": "Prism (llama.cpp)",
+     "start_command": ["llama-server"], "process_name": "prism-llama",
+     "status_port": 8081, "model_command": None, "model_parse": "regex",
+     "prefer_running_model": True, "detect_binary": None},
+    {"name": "omlx", "display_name": "OpenLMX",
+     "start_command": ["omlx-server"], "process_name": "omlx-server",
+     "status_port": 8011,
+     "model_command": ["python3", "-c", "import json,os; [print(k) for k in json.load(open(os.path.expanduser('~/.omlx/model_settings.json'))).get('models',{}).keys()]"],
+     "model_parse": "text", "detect_binary": "omlx-server"},
+    {"name": "osaurus", "display_name": "Osaurus",
+     "start_command": ["osaurus"], "process_name": "osaurus",
+     "status_port": 1337, "model_command": None, "model_parse": "text",
+     "prefer_running_model": False, "detect_binary": "osaurus"},
+]
+
+_KNOWN_HARNESSES = [
+    {"name": "pi", "display_name": "Pi",
+     "detect_dir": "~/.pi", "config_path": "~/.pi/agent/models.json"},
+    {"name": "openmausbot", "display_name": "OpenMausBot",
+     "detect_app": "/Applications/OpenMausBot.app", "lifecycle_only": True},
+    {"name": "omlx", "display_name": "OpenLMX",
+     "detect_dir": "~/.omlx", "config_path": "~/.omlx/model_settings.json"},
+    {"name": "ollama", "display_name": "Ollama (registry)",
+     "detect_binary": "ollama", "config_path": "~/.ollama/models"},
+]
+
+
 class EngineManager:
     def __init__(self, config_path):
         with open(config_path) as f:
@@ -223,9 +282,20 @@ class EngineManager:
 
         # Engine-specific directory and format mapping
         engine_dirs = {
+            # mlx_lm.server serves from the HuggingFace cache — NOT the shared
+            # /Volumes/models depot, which holds other engines' models (osaurus,
+            # kapitsa, lmstudio) and non-models. Scanning the depot made the
+            # mlxlm card list other engines' stuff (fixed 2026-12-29).
             "mlxlm": {
-                "dirs": ["/Volumes/models/llm/", "/Volumes/models/hub/"],
+                "dirs": [os.path.expanduser("~/.cache/huggingface/hub")],
                 "formats": ["safetensors", "mlx"],
+            },
+            # MLX-Serve (MLX-Serve.app / MLXCore) discovers models under
+            # ~/.mlx-serve/models, nested one level as org/model.
+            "mlx-serve": {
+                "dirs": [os.path.expanduser("~/.mlx-serve/models")],
+                "formats": ["safetensors", "mlx"],
+                "nested": True,
             },
             "llamacpp": {
                 "dirs": ["/Volumes/models/llm/", "/Volumes/models/hub/"],
@@ -252,12 +322,27 @@ class EngineManager:
         for model_dir in config["dirs"]:
             if not os.path.isdir(model_dir):
                 continue
+            # Collect (display_name, path) pairs; nested layouts (org/model)
+            # expand to their model subdirs so the list shows real models.
+            entries = []
             for entry in sorted(os.listdir(model_dir)):
                 full_path = os.path.join(model_dir, entry)
                 if not os.path.isdir(full_path):
                     continue
                 if entry.startswith("."):
                     continue
+                if config.get("nested"):
+                    try:
+                        subs = [s for s in sorted(os.scandir(full_path), key=lambda x: x.name)
+                                if s.is_dir() and not s.name.startswith(".")]
+                    except (PermissionError, OSError):
+                        subs = []
+                    if subs:
+                        entries.extend((entry + "/" + s.name, s.path) for s in subs)
+                        continue
+                entries.append((entry, full_path))
+
+            for entry, full_path in entries:
                 try:
                     if not any(os.scandir(full_path)):
                         continue
@@ -921,6 +1006,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self._api_browse_list(self.path)
         elif self.path == "/api/hf/downloaded":
             self._api_hf_downloaded()
+        elif self.path == "/api/catalog":
+            self._api_catalog()
         elif self.path == "/api/harnesses":
             self._api_harnesses()
         elif self.path.startswith("/api/harnesses/"):
@@ -943,7 +1030,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def _api_engines(self):
         engines = {}
+        hidden = set(self._catalog_state()["hidden"].get("engines") or [])
         for name, cfg in self.manager.config["engines"].items():
+            if name in hidden:
+                continue
             err = self._engine_config_error(cfg)
             if err:
                 engines[name] = {"status": "error", "error": err, "models": []}
@@ -1080,6 +1170,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self._api_add_model(parts[2], parts[4])
             else:
                 self._json_response({"error": "Invalid path"}, 400)
+        elif self.path == "/api/catalog":
+            self._api_catalog_action()
         elif self.path == "/api/hf/download":
             self._api_hf_download()
         elif self.path == "/api/hf/delete":
@@ -1098,12 +1190,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def _api_harnesses(self):
         from frameworks import detect_frameworks
         try:
+            cat = self._catalog_state()
+            hidden_h = set(cat["hidden"].get("harnesses") or [])
+            untracked_h = set(cat.get("untracked_harnesses") or [])
             frameworks = detect_frameworks(custom=self._custom_frameworks())
             lifecycle = {n: i for n, i in frameworks.items() if i.get("lifecycle_only")}
             if os.path.isdir(os.path.expanduser("~/.pi")):
                 lifecycle["pi"] = {"display_name": "Pi"}
             result = {}
             for name, info in lifecycle.items():
+                if name in hidden_h or name in untracked_h:
+                    continue
                 st = harness_lifecycle_status(name)
                 st["display_name"] = info.get("display_name") or name
                 result[name] = st
@@ -1112,7 +1209,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             # got there (interface or direct file edit).
             customs = self.manager.config.get("custom_frameworks") or {}
             for name, info in customs.items():
-                if name in result:
+                if name in result or name in hidden_h or name in untracked_h:
                     continue
                 info = info if isinstance(info, dict) else {}
                 result[name] = {
@@ -1604,6 +1701,239 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except Exception as e:
             self._json_response({"error": str(e)}, 500)
 
+    # ── detection catalog (Detection & Tracking UI) ──────────────
+    def _catalog_state(self):
+        """Get/create settings.catalog with all keys present."""
+        cat = self.manager.config.setdefault("settings", {}).setdefault("catalog", {})
+        cat.setdefault("hidden", {}).setdefault("engines", [])
+        cat.setdefault("hidden", {}).setdefault("harnesses", [])
+        cat.setdefault("untracked_harnesses", [])
+        cat.setdefault("custom_locations", {})
+        cat.setdefault("stashed", {})
+        return cat
+
+    def _engine_detected(self, name, cfg):
+        """(detected, detail) — process scan, port, PATH binary, app, custom location."""
+        import shutil
+        preset = next((x for x in _KNOWN_ENGINES if x["name"] == name), {})
+        pname = cfg.get("process_name") or preset.get("process_name") or ""
+        try:
+            result = subprocess.run(["ps", "-axo", "pid,command"],
+                                    capture_output=True, text=True, timeout=5)
+            if pname and result.returncode == 0:
+                for line in result.stdout.split("\n")[1:]:
+                    parts = line.strip().split()
+                    if len(parts) < 2:
+                        continue
+                    argv0 = parts[1]
+                    if os.path.basename(argv0) == pname or f"/{pname}/" in argv0:
+                        return True, "process '%s' (pid %s)" % (pname, parts[0])
+        except Exception:
+            pass
+        port = cfg.get("status_port")
+        if port:
+            try:
+                if self.manager.check_port(port):
+                    return True, "port %s listening" % port
+            except Exception:
+                pass
+        binary = cfg.get("detect_binary") or preset.get("detect_binary") or (pname or None)
+        if binary and shutil.which(binary):
+            return True, "binary '%s' on PATH" % binary
+        app = cfg.get("detect_app") or preset.get("detect_app")
+        if app and os.path.isdir(app):
+            return True, "app installed: %s" % app
+        loc = (self._catalog_state().get("custom_locations") or {}).get(name)
+        if loc and os.path.lexists(os.path.expanduser(loc)):
+            return True, "custom location: %s" % loc
+        return False, "not detected"
+
+    def _harness_detected(self, info):
+        """(detected, detail) for a known harness."""
+        import shutil
+        d = info.get("detect_dir")
+        if d and os.path.isdir(os.path.expanduser(d)):
+            return True, "%s exists" % d
+        a = info.get("detect_app")
+        if a and os.path.isdir(a):
+            return True, "app installed: %s" % a
+        b = info.get("detect_binary")
+        if b and shutil.which(b):
+            return True, "binary '%s' on PATH" % b
+        cp = info.get("config_path")
+        if cp and os.path.lexists(os.path.expanduser(cp)):
+            return True, "config: %s" % cp
+        return False, "not detected"
+
+    def _api_catalog(self):
+        cat = self._catalog_state()
+        hidden_e = set(cat["hidden"].get("engines") or [])
+        hidden_h = set(cat["hidden"].get("harnesses") or [])
+        untracked_h = set(cat.get("untracked_harnesses") or [])
+        customs = self.manager.config.get("custom_frameworks") or {}
+        stashed = cat.get("stashed") or {}
+        locs = cat.get("custom_locations") or {}
+
+        engines = []
+        seen = set()
+        for name, cfg in self.manager.config["engines"].items():
+            seen.add(name)
+            det, detail = self._engine_detected(name, cfg)
+            engines.append({"name": name,
+                            "display_name": (cfg.get("display_name") if isinstance(cfg, dict) else None) or name,
+                            "tracked": True, "detected": det, "detected_detail": detail,
+                            "hidden": name in hidden_e, "custom_location": locs.get(name),
+                            "preset": any(pr["name"] == name for pr in _KNOWN_ENGINES),
+                            "stashed": name in stashed})
+        for pr in _KNOWN_ENGINES:
+            if pr["name"] in seen:
+                continue
+            det, detail = self._engine_detected(pr["name"], pr)
+            engines.append({"name": pr["name"], "display_name": pr["display_name"],
+                            "tracked": False, "detected": det, "detected_detail": detail,
+                            "hidden": pr["name"] in hidden_e, "custom_location": locs.get(pr["name"]),
+                            "preset": True, "stashed": pr["name"] in stashed})
+        # Stashed configs of untracked non-preset engines stay reachable in
+        # the catalog so they can be re-tracked (settings kept).
+        for name, cfg in (cat.get("stashed") or {}).items():
+            if name in seen:
+                continue
+            seen.add(name)
+            det, detail = self._engine_detected(name, cfg if isinstance(cfg, dict) else {})
+            engines.append({"name": name,
+                            "display_name": (cfg.get("display_name") if isinstance(cfg, dict) else None) or name,
+                            "tracked": False, "detected": det, "detected_detail": detail,
+                            "hidden": name in hidden_e, "custom_location": locs.get(name),
+                            "preset": False, "stashed": True})
+        engines.sort(key=lambda e: (not e["tracked"], e["hidden"], e["name"]))
+
+        harnesses = []
+        seen_h = set()
+        for info in _KNOWN_HARNESSES:
+            name = info["name"]
+            seen_h.add(name)
+            det, detail = self._harness_detected(info)
+            is_custom = name in customs
+            tracked = (is_custom or det) and name not in untracked_h
+            harnesses.append({"name": name, "display_name": info.get("display_name") or name,
+                              "tracked": tracked, "detected": det, "detected_detail": detail,
+                              "hidden": name in hidden_h, "custom": is_custom,
+                              "untracked": name in untracked_h,
+                              "config_path": info.get("config_path")})
+        for name, info in customs.items():
+            if name in seen_h:
+                continue
+            info = info if isinstance(info, dict) else {}
+            cp = info.get("config_path")
+            det = bool(cp and os.path.lexists(os.path.expanduser(cp)))
+            harnesses.append({"name": name, "display_name": info.get("display_name") or name,
+                              "tracked": True, "detected": det,
+                              "detected_detail": ("config: %s" % cp) if det else "config path missing",
+                              "hidden": name in hidden_h, "custom": True, "untracked": False,
+                              "config_path": cp})
+        harnesses.sort(key=lambda h: (not h["tracked"], h["hidden"], h["name"]))
+
+        self._json_response({"engines": engines, "harnesses": harnesses})
+
+    def _api_catalog_action(self):
+        data = self._read_body()
+        kind = data.get("kind")
+        name = str(data.get("name") or "").strip()
+        action = str(data.get("action") or "").strip()
+        location = data.get("location")
+        if kind not in ("engine", "harness") or not name or not action:
+            self._json_response({"error": "kind, name and action are required"}, 400)
+            return
+        cat = self._catalog_state()
+
+        if action == "point":
+            if not location or not os.path.isabs(str(location)):
+                self._json_response({"error": "location must be an absolute path"}, 400)
+                return
+            cat["custom_locations"][name] = os.path.normpath(str(location))
+            self._save_config_file()
+            self._json_response({"success": True, "name": name,
+                                 "location": cat["custom_locations"][name]})
+            return
+
+        if kind == "engine":
+            if action == "hide":
+                h = cat["hidden"]["engines"]
+                if name not in h:
+                    h.append(name)
+                self._save_config_file()
+                self._json_response({"success": True, "hidden": True})
+            elif action == "unhide":
+                h = cat["hidden"]["engines"]
+                if name in h:
+                    h.remove(name)
+                self._save_config_file()
+                self._json_response({"success": True, "hidden": False})
+            elif action == "untrack":
+                # Stop tracking WITHOUT stopping the engine — it may be serving
+                # live sessions. Config is stashed so retrack restores it.
+                cfg = self.manager.config["engines"].pop(name, None)
+                if cfg is not None:
+                    cat["stashed"][name] = cfg
+                self.manager.status_cache.pop(name, None)
+                self._save_config_file()
+                self._json_response({"success": True, "tracked": False,
+                                     "stashed": cfg is not None})
+            elif action == "track":
+                if name in self.manager.config["engines"]:
+                    self._json_response({"error": "engine already tracked"}, 400)
+                    return
+                cfg = dict(cat["stashed"].get(name) or {})
+                if not cfg:
+                    pr = next((x for x in _KNOWN_ENGINES if x["name"] == name), None)
+                    if not pr:
+                        self._json_response(
+                            {"error": "unknown engine '%s' — no preset and no stashed config" % name}, 404)
+                        return
+                    cfg = {k: v for k, v in pr.items()
+                           if k not in ("display_name", "detect_binary", "detect_app")}
+                loc = cat["custom_locations"].get(name)
+                sc = cfg.get("start_command")
+                if loc and isinstance(sc, list) and sc and not str(sc[0]).startswith("/"):
+                    sc[0] = loc
+                cfg.setdefault("display_name", name)
+                self.manager.config["engines"][name] = cfg
+                cat["stashed"].pop(name, None)
+                self.manager.status_cache.pop(name, None)
+                self._save_config_file()
+                self._json_response({"success": True, "tracked": True, "engine": cfg})
+            else:
+                self._json_response({"error": "unknown action '%s'" % action}, 400)
+            return
+
+        # harness
+        if action == "hide":
+            h = cat["hidden"]["harnesses"]
+            if name not in h:
+                h.append(name)
+            self._save_config_file()
+            self._json_response({"success": True, "hidden": True})
+        elif action == "unhide":
+            h = cat["hidden"]["harnesses"]
+            if name in h:
+                h.remove(name)
+            self._save_config_file()
+            self._json_response({"success": True, "hidden": False})
+        elif action == "untrack":
+            u = cat["untracked_harnesses"]
+            if name not in u:
+                u.append(name)
+            self._save_config_file()
+            self._json_response({"success": True, "tracked": False})
+        elif action == "retrack":
+            u = cat["untracked_harnesses"]
+            if name in u:
+                u.remove(name)
+            self._save_config_file()
+            self._json_response({"success": True, "tracked": True})
+        else:
+            self._json_response({"error": "unknown action '%s'" % action}, 400)
+
     # ── custom harnesses (items 8, 9) ───────────────────────────
     def _api_add_custom_framework(self):
         try:
@@ -1984,7 +2314,8 @@ HTML_PAGE = r"""<!DOCTYPE html>
     border: 1px solid var(--border);
     border-radius: 12px;
     padding: 1.5rem;
-    transition: all 0.2s ease;
+    /* explicit list: never animate transform/width/top/left, or masonry re-renders fly cards in from the corner */
+    transition: background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease, opacity 0.2s ease;
   }
 
   .engine-card:hover {
@@ -2296,7 +2627,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
   .splitter-grip { width:4px; height:64px; border-radius:2px; background:var(--border); transition:background 0.15s; }
   .splitter:hover .splitter-grip, .splitter.active .splitter-grip { background:var(--sky); }
 
-  .engines-grid { grid-template-columns:repeat(auto-fill, minmax(230px, 1fr)); gap:0.75rem; }
+  .engines-grid { grid-template-columns:repeat(auto-fill, minmax(230px, 1fr)); gap:0.75rem; position:relative; --lm-min-col:230px; }
   .engine-card { padding:0.85rem 0.95rem; border-radius:10px; display:flex; flex-direction:column; }
   .engine-header { margin-bottom:0.6rem; }
   .engine-name { font-size:1.02rem; gap:0.45rem; }
@@ -2330,7 +2661,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
     .split-view { flex-direction:column; }
     .splitter { display:none; }
     #enginesPane, #harnessPane { flex:1 1 auto; width:100%; }
-    .engines-grid { grid-template-columns:repeat(auto-fill, minmax(200px, 1fr)); }
+    .engines-grid { grid-template-columns:repeat(auto-fill, minmax(200px, 1fr)); --lm-min-col:200px; }
     .toolbar { justify-content:center; }
   }
 </style>
@@ -2358,6 +2689,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
     <button class="btn btn-start" onclick="openHFModal()">🔍 Browse HF</button>
     <button class="btn btn-restart" onclick="openEngineModal()">⚙ Add Engine</button>
     <button class="btn btn-restart" onclick="openAddHarnessModal()">⚙ Add Harness</button>
+    <button class="btn btn-restart" onclick="openCatalogModal()">◉ Detection</button>
   </div>
 </div>
 
@@ -2451,6 +2783,22 @@ HTML_PAGE = r"""<!DOCTYPE html>
     <div class="modal-footer">
       <button onclick="closeHarnessModal()" class="btn btn-restart">Cancel</button>
       <button id="harnessSaveBtn" onclick="saveHarness()" class="btn btn-start">Save</button>
+    </div>
+  </div>
+</div>
+
+<div id="catalogModal" class="modal-overlay" onclick="closeCatalogModal(event)">
+  <div class="modal-box" onclick="event.stopPropagation()" style="width:640px;max-width:94%;">
+    <div class="modal-header">
+      <div>
+        <div class="modal-title">Detection &amp; Tracking</div>
+        <div class="modal-subtitle">Check what LocalMotion tracks — uncheck to stop tracking, hide what you don't use. Untracking an engine never stops it.</div>
+      </div>
+      <button onclick="closeCatalogModal()" class="btn btn-restart" style="padding: 0.25rem 0.5rem; font-size: 0.75rem;">✕</button>
+    </div>
+    <div class="modal-body" id="catalogBody" style="font-size:0.85rem;">Loading…</div>
+    <div class="modal-footer">
+      <button onclick="closeCatalogModal()" class="btn btn-restart">Done</button>
     </div>
   </div>
 </div>
@@ -2600,6 +2948,7 @@ function renderHarnesses(data) {
   }
   grid.innerHTML = html;
   attachDragReorder(grid);
+  layoutMasonry(grid);
 }
 
 async function harnessAction(name, action) {
@@ -2717,6 +3066,7 @@ function renderEngines() {
     }
   });
   attachDragReorder(grid);
+  layoutMasonry(grid);
 }
 
 async function engineAction(name, action) {
@@ -2759,6 +3109,55 @@ function orderNames(names, key) {
 
 function saveOrder(names, key) {
   try { localStorage.setItem(key, JSON.stringify(names)); } catch (e) { /* private mode */ }
+}
+
+// ── masonry packing ──
+// Cards keep their natural content height (model lists scroll internally,
+// capped) and pack into the shortest column, so a short card never leaves
+// dead space above the cards below it. Re-runs after every render and
+// whenever a pane's width changes (window resize, splitter drag).
+function layoutMasonry(grid) {
+  const cards = Array.from(grid.querySelectorAll('[data-card]'));
+  if (!cards.length) { grid.style.height = ''; return; }
+  const cs = getComputedStyle(grid);
+  const gapY = parseFloat(cs.rowGap) || 12;
+  const gapX = parseFloat(cs.columnGap) || gapY;
+  const minCol = parseFloat(cs.getPropertyValue('--lm-min-col')) || 230;
+  const W = grid.clientWidth;
+  if (W <= 0) return;
+  const cols = Math.max(1, Math.floor((W + gapX) / (minCol + gapX)));
+  const colW = (W - (cols - 1) * gapX) / cols;
+  grid.style.position = 'relative';
+  for (const c of cards) {
+    c.style.position = 'absolute';
+    c.style.top = '0';
+    c.style.left = '0';
+    c.style.width = colW + 'px';
+  }
+  const colH = new Array(cols).fill(0);
+  for (const card of cards) {
+    let ci = 0;
+    for (let i = 1; i < cols; i++) if (colH[i] < colH[ci] - 0.5) ci = i;
+    card.style.transform = 'translate(' + Math.round(ci * (colW + gapX)) + 'px,' + Math.round(colH[ci]) + 'px)';
+    colH[ci] += card.offsetHeight + gapY;
+  }
+  grid.style.height = Math.max.apply(null, colH) - gapY + 'px';
+}
+
+// Re-pack when a pane's width changes. Height-only changes (set by
+// layoutMasonry itself) are ignored, so this can't loop.
+if (typeof ResizeObserver !== 'undefined') {
+  const lmRO = new ResizeObserver(entries => {
+    for (const e of entries) {
+      const g = e.target;
+      const w = Math.round(e.contentRect.width);
+      if (g._lmW !== w) { g._lmW = w; layoutMasonry(g); }
+    }
+  });
+  ['enginesGrid', 'harnessesGrid'].forEach(id => {
+    const g = document.getElementById(id);
+    if (g) lmRO.observe(g);
+  });
 }
 
 // ── drag-to-reorder within a grid ──
@@ -3744,6 +4143,96 @@ async function removeCustomHarness(fwName) {
   openHarnessRemove(fwName);
 }
 
+// ── Detection & Tracking catalog ─────────────────────────────
+function catEsc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+
+async function openCatalogModal() {
+  document.getElementById('catalogModal').classList.add('show');
+  await loadCatalog();
+}
+function closeCatalogModal(event) {
+  if (event && event.target !== event.currentTarget) return;
+  document.getElementById('catalogModal').classList.remove('show');
+}
+async function loadCatalog() {
+  const body = document.getElementById('catalogBody');
+  try {
+    const res = await fetch('/api/catalog');
+    const d = await res.json();
+    renderCatalog(d);
+  } catch (e) { body.textContent = 'Error: ' + e.message; }
+}
+function catBadge(e) {
+  if (e.detected) return '<span style="color:var(--ice);">' + catEsc(e.detected_detail) + '</span>';
+  return '<span style="color:var(--text-muted);">not detected</span>';
+}
+function catRow(e, kind) {
+  const checked = e.tracked ? 'checked' : '';
+  const dis = e.hidden ? 'disabled' : '';
+  let actions;
+  if (e.hidden) {
+    actions = '<button class="btn btn-restart" style="font-size:0.72rem;padding:0.2rem 0.55rem;" onclick="catalogAction(\'' + kind + '\',\'' + catEsc(e.name) + '\',\'unhide\')">Restore</button>';
+  } else {
+    actions = '<button class="btn btn-restart" style="font-size:0.72rem;padding:0.2rem 0.55rem;" onclick="catalogPoint(\'' + kind + '\',\'' + catEsc(e.name) + '\')">Point to location</button>' +
+              '<button class="btn btn-restart" style="font-size:0.72rem;padding:0.2rem 0.55rem;" onclick="catalogAction(\'' + kind + '\',\'' + catEsc(e.name) + '\',\'hide\')">Hide</button>';
+  }
+  const extra = e.custom_location ? '<div style="color:var(--text-muted);font-size:0.72rem;word-break:break-all;">location: ' + catEsc(e.custom_location) + '</div>' : '';
+  const stash = e.stashed ? ' <span style="color:var(--text-muted);font-size:0.72rem;">(settings kept)</span>' : '';
+  return '<div style="display:flex;align-items:center;gap:0.6rem;padding:0.45rem 0;border-bottom:1px solid var(--border);' + (e.hidden ? 'opacity:0.6;' : '') + '">' +
+    '<input type="checkbox" ' + checked + ' ' + dis + ' onchange="catalogToggle(\'' + kind + '\',\'' + catEsc(e.name) + '\',this)" style="width:16px;height:16px;accent-color:var(--ice);flex-shrink:0;">' +
+    '<div style="flex:1;min-width:0;"><div style="font-weight:600;color:var(--text-primary);">' + catEsc(e.display_name) + stash + '</div>' +
+    '<div style="color:var(--text-muted);font-size:0.75rem;word-break:break-all;">' + catBadge(e) + '</div>' + extra + '</div>' +
+    '<div style="display:flex;gap:0.35rem;flex-shrink:0;">' + actions + '</div></div>';
+}
+function renderCatalog(d) {
+  const body = document.getElementById('catalogBody');
+  const eng = d.engines || [], har = d.harnesses || [];
+  const visEng = eng.filter(e => !e.hidden), visHar = har.filter(e => !e.hidden);
+  const hidEng = eng.filter(e => e.hidden), hidHar = har.filter(e => e.hidden);
+  let html = '<div style="font-weight:600;color:var(--text-muted);font-size:0.8rem;text-transform:uppercase;letter-spacing:0.05em;margin-bottom:0.25rem;">Engines</div>';
+  html += visEng.map(e => catRow(e, 'engine')).join('') || '<div style="color:var(--text-muted);padding:0.4rem 0;">None.</div>';
+  html += '<div style="font-weight:600;color:var(--text-muted);font-size:0.8rem;text-transform:uppercase;letter-spacing:0.05em;margin:1rem 0 0.25rem;">Harnesses</div>';
+  html += visHar.map(e => catRow(e, 'harness')).join('') || '<div style="color:var(--text-muted);padding:0.4rem 0;">None.</div>';
+  if (hidEng.length || hidHar.length) {
+    html += '<details style="margin-top:1rem;"><summary style="cursor:pointer;color:var(--text-muted);font-size:0.8rem;font-weight:600;text-transform:uppercase;letter-spacing:0.05em;">Hidden (' + (hidEng.length + hidHar.length) + ')</summary>';
+    html += hidEng.map(e => catRow(e, 'engine')).join('');
+    html += hidHar.map(e => catRow(e, 'harness')).join('');
+    html += '</details>';
+  }
+  body.innerHTML = html;
+}
+async function catalogToggle(kind, name, el) {
+  let action;
+  if (kind === 'engine') action = el.checked ? 'track' : 'untrack';
+  else action = el.checked ? 'retrack' : 'untrack';
+  await catalogAction(kind, name, action);
+}
+async function catalogAction(kind, name, action) {
+  try {
+    const res = await fetch('/api/catalog', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({kind, name, action})});
+    const d = await res.json();
+    if (!d.success) { showToast(d.error || 'Action failed', 'error'); await loadCatalog(); return; }
+    showToast(name + ': ' + action + ' — ok', 'success');
+    await loadCatalog();
+  } catch (e) { showToast('Error: ' + e.message, 'error'); }
+}
+function catalogPoint(kind, name) {
+  const path = prompt('Absolute path to ' + name + "'s location (binary, app, or config file):");
+  if (!path) return;
+  catalogSavePoint(kind, name, path.trim());
+}
+// Deep-link: open the Detection modal on load (#catalog)
+if (location.hash === '#catalog') { openCatalogModal(); }
+
+async function catalogSavePoint(kind, name, location) {
+  try {
+    const res = await fetch('/api/catalog', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({kind, name, action: 'point', location})});
+    const d = await res.json();
+    if (!d.success) { showToast(d.error || 'Point failed', 'error'); return; }
+    showToast('Location saved for ' + name, 'success');
+    await loadCatalog();
+  } catch (e) { showToast('Error: ' + e.message, 'error'); }
+}
 </script>
 
 </body>
