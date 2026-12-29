@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/logo.svg" width="96" alt="LocalMotion rail-train logo" />
+<img src="docs/logo.svg" width="140" alt="LocalMotion maglev mark" />
 
 # 🚂 LocalMotion
 
