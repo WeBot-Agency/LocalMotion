@@ -2696,7 +2696,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
 <div class="onboard" id="onboardHint">
   <span class="onboard-icon">🚂</span>
   <div><strong>New here?</strong> Have your agent set LocalMotion up for you — point it at the agent skill:
-  <code>~/Projects/infrastructure/engines/docs/agent-skill.md</code></div>
+  <code>docs/agent-skill.md</code> in the LocalMotion repo</div>
   <button class="onboard-dismiss" onclick="dismissOnboard()">Got it</button>
 </div>
 
