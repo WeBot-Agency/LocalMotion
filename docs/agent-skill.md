@@ -19,7 +19,7 @@ local API — no SSH, no special tooling.
 | Item | Value |
 |---|---|
 | URL | `http://localhost:8999` (UI at `/`) |
-| App directory | `~/Projects/infrastructure/engines` |
+| App directory | wherever you cloned LocalMotion (contains `server.py` and `config.json`) |
 | Config | `config.json` (engines, custom_frameworks, settings) — keep it clean |
 | LaunchAgent | `com.engine-manager` (KeepAlive, RunAtLoad) |
 | Restart | `launchctl kickstart -k gui/$(id -u)/com.engine-manager` — **only** this way |
@@ -129,8 +129,10 @@ Download location setting:
 
 ## 5. Frameworks (harness registries)
 
-"Frameworks" are the agent/harness registries a model can be added to
-(ollama, plus custom harnesses registered by config-file path).
+"Frameworks" are the agent/harness registries a model can be added to.
+Detected where present: **Pi**, **OpenLMX**, **Ollama** — plus **OpenMausBot**
+(lifecycle-only, no model registry). User-registered **custom harnesses** join
+via an explicit config-file path.
 
 | Action | Call |
 |---|---|
@@ -177,8 +179,8 @@ operation, re-check `GET /api/harnesses` and confirm `running: true` for pi.
 2. Back up every changed file to `tools/` (`<file>.bak-<UTC timestamp>`) first.
 3. Delete `__pycache__` after `server.py` changes; restart only via
    `com.engine-manager`.
-4. Don't disturb live services: kapitsa (8008), ollama (11434), prism (8081),
-   omlx (8011), Docker, OpenMausBot, the Pi gateway.
+4. Don't disturb live services you weren't asked to touch — inference
+   engines, harnesses, and unrelated apps on the machine.
 5. Never execute OpenMausBot stop/restart as a side effect.
 6. Keep `config.json` clean; model downloads go to `/Volumes/` only.
 7. One failed attempt ends the run: report, don't retry blindly.
