@@ -74,16 +74,24 @@ line is *"I think I can, I think I can."*
 ```bash
 git clone https://github.com/WeBot-Agency/LocalMotion.git
 cd LocalMotion
-python3 server.py          # UI at http://localhost:8999
+cp config.example.json config.json   # the server needs a config to start
+python3 server.py                    # UI at http://localhost:8999
 ```
 
 To run it as a service (KeepAlive, restarts on failure):
 
-1. Edit `com.engine-manager.plist` and replace every
-   `/Users/<you>/Projects/infrastructure/engines` path with your clone path.
-2. Copy it to `~/Library/LaunchAgents/` and load it:
+1. Point `com.engine-manager.plist` at your clone. From the clone directory:
+
+   ```bash
+   sed -i '' "s|__APP_DIR__|$PWD|g" com.engine-manager.plist
+   ```
+
+   The template runs `/opt/homebrew/bin/python3`; on Intel Macs or other
+   Python installs, adjust the interpreter path in the plist as well.
+2. Create the log directory, then copy the plist and load it:
 
 ```bash
+mkdir -p logs
 cp com.engine-manager.plist ~/Library/LaunchAgents/
 launchctl load ~/Library/LaunchAgents/com.engine-manager.plist
 ```
@@ -106,8 +114,9 @@ Logs land in `logs/stdout.log` and `logs/stderr.log`.
 
 ## Configuration
 
-`config.json` (next to `server.py`) is the **source of truth** and is
-deliberately not committed — it holds your machine's paths and commands.
+`config.json` (next to `server.py`, created from `config.example.json` on
+first run) is the **source of truth** and is deliberately not committed — it
+holds your machine's paths and commands.
 Every entry in it renders as a card on the page and is removable through the
 same ✕ flow, however it got there. The file is read at startup; the UI's
 add/edit/remove applies changes immediately and persists them.
