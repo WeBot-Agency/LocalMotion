@@ -37,7 +37,7 @@ line is *"I think I can, I think I can."*
   and models are untouched) and **"Completely"** (macOS-only: checks the
   default install locations `~/.<name>`, `~/Library/Application Support/<Name>`,
   `/Applications/<Name>.app`; found paths are prefilled, deletion is guarded to
-  `/Users`, `/Volumes` and `/Applications` roots, and every removal is logged).
+  your home directory, `/Volumes` and `/Applications` roots, and every removal is logged).
 - **Every config entry is visible and removable.** The config file is the
   source of truth: whether an entry was added through the UI or edited directly
   into the file, it renders as a card. A broken entry (missing command,
