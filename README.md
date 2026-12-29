@@ -26,21 +26,6 @@ line is *"I think I can, I think I can."*
 
 > Formerly "Engine Manager" — same app, same API, new brand.
 
-## Why this exists
-
-LocalMotion started as a personal tool. My own Mac had accumulated a pile of
-local AI engines — Ollama, MLX, llama.cpp servers — each started, stopped, and
-checked by hand, with configs scattered across the disk. LocalMotion was built
-to bring that mess under one roof: every engine a card, every card
-start/stop/restart, one source of truth.
-
-Once it reached the point I actually wanted to live in, I opened it up as an
-open-source product under [WeBot Agency](https://github.com/WeBot-Agency).
-This repository is the clean, public-facing presentation of that tool — the
-code, the docs, and what you need to run it properly. No leftovers from the
-private build, no personal paths; everything here is what a new user needs
-and nothing else.
-
 ## Features
 
 - **Engine lifecycle** — start / stop / restart any engine. Stops are PID-based
