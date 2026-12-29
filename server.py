@@ -1621,7 +1621,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self._json_response({"error": "hf_download_root must be an absolute path"}, 400)
                 return
             root = os.path.normpath(root)
-            # Ian's standing rule: model downloads live on the external volume, never the internal disk.
+            # Product rule: model downloads live on the external volume, never the internal disk.
             if not root.startswith("/Volumes/"):
                 self._json_response({"error": "download location must be under /Volumes/ (model downloads never go to the internal disk)"}, 400)
                 return

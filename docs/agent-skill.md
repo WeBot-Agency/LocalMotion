@@ -38,8 +38,8 @@ curl -sf http://localhost:8999/api/engines >/dev/null && echo LocalMotion up
 
 ## 2. Engine lifecycle
 
-Engines are local inference servers (ollama, mlxlm, llamacpp, kapitsa, prism,
-omlx, or any custom one). Status detection uses process scan + port check +
+Engines are local inference servers (ollama, mlxlm, mlx-serve, llamacpp,
+kapitsa, prism, omlx, osaurus, or any custom one). Status detection uses process scan + port check +
 model command, in that order of preference.
 
 | Action | Call |
@@ -82,6 +82,19 @@ curl -s -X POST http://localhost:8999/api/engines \
   (404 if unknown; `start_command` must stay a non-empty list).
 - Remove: `DELETE /api/engines/{name}` — stops the engine by PID and deletes
   the config entry only; installed software and models are untouched.
+
+### Complete removal (engine or harness)
+
+`DELETE /api/engines/{name}` only removes the config entry. To also delete the
+installed files:
+
+1. `GET /api/engines/{name}/removal-plan` — the paths that would be deleted
+   (default install locations are prefilled).
+2. `POST /api/engines/{name}/remove-complete` body `{"target_path": "..."}`.
+
+Harnesses work the same way: `GET/POST /api/harnesses/{name}/removal-plan` and
+`.../remove-complete`. Deletion is guarded to the `~`, `/Volumes` and
+`/Applications` roots, and every removal is logged to `tools/removal-log.txt`.
 
 ## 3. Models & Modelfiles
 
@@ -159,7 +172,33 @@ Mobile gateway** and the **OpenMausBot app**.
 launchd restart it instantly. Keep the Pi gateway healthy: after any harness
 operation, re-check `GET /api/harnesses` and confirm `running: true` for pi.
 
-## 7. Troubleshooting
+## 7. Detection & Tracking
+
+The Detection panel (UI button **◉ Detection**, or open
+`http://localhost:8999/#catalog`) manages what LocalMotion tracks. Every known
+engine and harness is listed with its live detection state.
+
+| Action | Call |
+|---|---|
+| List catalog (engines + harnesses, tracked/detected/hidden state) | `GET /api/catalog` |
+| Track / untrack an engine | `POST /api/catalog` `{"kind":"engine","name":"...","action":"track"\|"untrack"}` |
+| Track / untrack a harness | `POST /api/catalog` `{"kind":"harness","name":"...","action":"retrack"\|"untrack"}` |
+| Hide / restore | `POST /api/catalog` `{"kind":"...","name":"...","action":"hide"\|"unhide"}` |
+| Point at a location | `POST /api/catalog` `{"kind":"...","name":"...","action":"point","location":"/abs/path"}` |
+
+Behavior notes:
+
+- A checkbox is checked when the entry is **tracked** (engine present in
+  `config.json`, or harness detected and not untracked).
+- **Untracking an engine never stops it** — it may be serving sessions. Its
+  config is stashed and restored on re-track.
+- **Untracking a harness** only hides its card; its files are never touched.
+- **Point to location** saves an absolute path used for detection and, on
+  re-track, as the engine's `start_command[0]` (when it was a bare binary name).
+- Hidden / untracked state lives in `config.json` under `settings.catalog`;
+  the main engine/harness panes respect it.
+
+## 8. Troubleshooting
 
 - **Manager not responding**: `launchctl list | grep engine-manager`; check
   `logs/stderr.log`; restart with the kickstart command in §1.
@@ -173,7 +212,7 @@ operation, re-check `GET /api/harnesses` and confirm `running: true` for pi.
 - **config.json corruption**: restore from `tools/config.json.bak-*` (backups
   are taken before edits by convention).
 
-## 8. Ground rules for agents
+## 9. Ground rules for agents
 
 1. Design/visual changes must not alter any endpoint, payload or behavior.
 2. Back up every changed file to `tools/` (`<file>.bak-<UTC timestamp>`) first.
