@@ -139,8 +139,8 @@ def add_model_to_framework(framework_name, model_name, model_path, engine_name=N
 
     if framework_name == "ollama":
         # Ollama: register from a local Modelfile via `ollama create`.
-        # No registry pulls (Ian, 2026-12-06): downloads go through the
-        # Hugging Face flow, which generates a Modelfile and creates the model.
+        # No registry pulls: downloads go through the Hugging Face flow,
+        # which generates a Modelfile and creates the model.
         model_path = os.path.expanduser(model_path or "")
         if not model_path or not os.path.isfile(model_path):
             return {"success": False, "message": "A Modelfile path is required (create or pick one, then Add)"}

@@ -16,7 +16,7 @@ Single-file Python server, stdlib only, no dependencies.
 ---
 
 LocalMotion is a control panel for the local AI engines running on your Mac —
-Ollama, MLXLM, llama.cpp, Kapitsa, OpenLMX, or anything you add yourself —
+Ollama, MLXLM, MLX-Serve, llama.cpp, Kapitsa, OpenLMX, or anything you add yourself —
 plus the agent harnesses (Pi, OpenMausBot, custom ones) that consume them.
 It serves a dark "locomotive-night" themed UI on **port 8999** and a plain
 HTTP API, and it is managed by a macOS LaunchAgent.
@@ -32,6 +32,14 @@ line is *"I think I can, I think I can."*
   (never pattern-kill), so stopping one engine never touches unrelated processes.
 - **Status detection** — process scan + port check + model command, in that
   order of preference. The UI polls every 2 seconds.
+- **Detection & Tracking** — a Detection panel lists every known engine and
+  harness. Checkboxes are auto-checked for anything tracked or detected on the
+  machine; uncheck to **stop tracking** (an engine's config is stashed and
+  restored on re-track, and untracking never stops a running engine). Anything
+  **not detected** offers *Point to location* (an absolute path used for
+  detection and as the start command on re-track) or *Hide*; hidden entries
+  rest in a collapsible section with *Restore*. State persists in
+  `config.json` and the main panes respect it.
 - **Add / edit / remove engines** from the UI. Removal offers two options:
   **"From LocalMotion"** (deletes the config entry only — installed software
   and models are untouched) and **"Completely"** (macOS-only: checks the
@@ -189,6 +197,7 @@ payloads, are in [`docs/agent-skill.md`](docs/agent-skill.md).
 | Harness lifecycle | `GET /api/harnesses`, `POST /api/harnesses/{name}/start\|stop\|restart` |
 | HuggingFace | `GET /api/hf/search`, `GET /api/hf/browse`, `GET /api/hf/model/{id}`, `POST /api/hf/download`, `GET /api/hf/download/status/{job_id}`, `GET /api/hf/downloaded`, `POST /api/hf/delete` |
 | Settings & misc | `GET/PUT /api/settings`, `GET /api/browse-list` |
+| Detection & tracking | `GET /api/catalog`, `POST /api/catalog` (`track`/`untrack`/`retrack`/`hide`/`unhide`/`point`) |
 
 ## Troubleshooting
 
