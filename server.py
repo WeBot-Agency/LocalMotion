@@ -236,7 +236,7 @@ class EngineManager:
                 "formats": ["safetensors", "mlx", "gguf"],
             },
             "prism": {
-                "dirs": ["/Users/webot/models-prism/"],
+                "dirs": [os.path.expanduser("~/models-prism/")],
                 "formats": ["gguf"],
             },
             "kapitsa": {
@@ -750,7 +750,7 @@ def _hf_download_worker(job_id, model_id, filename, framework, overrides, root=N
 
 
 # ── Harness lifecycle (Pi Mobile gateway + OpenMausBot app) ──────────
-PI_GATEWAY_SCRIPT = "/Users/webot/.pi/scripts/pi-mobile-gateway.sh"
+PI_GATEWAY_SCRIPT = os.path.expanduser("~/.pi/scripts/pi-mobile-gateway.sh")
 OMB_APP_PATH = "/Applications/OpenMausBot.app"
 OMB_MAIN_PROC = "/Applications/OpenMausBot.app/Contents/MacOS/OpenMausBot"
 OMB_QUIT_SCRIPT = 'tell application "OpenMausBot" to quit'
@@ -1146,7 +1146,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         """Delete one file or directory, but only under an allowed root."""
         try:
             p = os.path.normpath(os.path.expanduser(path))
-            if not (p.startswith("/Users/webot/") or p.startswith("/Volumes/") or p.startswith("/Applications/")):
+            home = os.path.expanduser("~") + os.sep
+            if not (p.startswith(home) or p.startswith("/Volumes/") or p.startswith("/Applications/")):
                 skipped.append((p, "outside allowed roots"))
                 return
             if not os.path.lexists(p):
@@ -1229,7 +1230,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         params = urllib.parse.parse_qs(urllib.parse.urlparse(query).query)
         path = (params.get("path") or [os.path.expanduser("~")])[0]
         p = os.path.normpath(os.path.expanduser(path))
-        allowed = ("/Users/webot", "/Volumes", "/Applications")
+        allowed = (os.path.expanduser("~"), "/Volumes", "/Applications")
         if not any(p == r or p.startswith(r + "/") for r in allowed):
             self._json_response({"error": "outside allowed roots"}, 403)
             return
