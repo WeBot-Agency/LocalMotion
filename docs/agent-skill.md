@@ -14,7 +14,73 @@ local API — no SSH, no special tooling.
 
 ---
 
-## 1. Service basics
+## 1. Installation & first run
+
+LocalMotion is a single-file Python server — stdlib only, no pip packages.
+Install it from a clone of the repository.
+
+**Prerequisites**
+
+- macOS (the app and its LaunchAgent are macOS-only)
+- Python 3 (developed against `/opt/homebrew/bin/python3`; stdlib only)
+- The engines you want to manage, installed however you normally install them
+  (e.g. `ollama`, `mlx_lm.server`, `llama-server`)
+- An external volume for model downloads — the API refuses internal-disk paths
+  by design (default `/Volumes/models/llm`, configurable in §5)
+
+**Install**
+
+```bash
+git clone https://github.com/WeBot-Agency/LocalMotion.git
+cd LocalMotion
+cp config.example.json config.json   # the server needs a config to start
+python3 server.py                    # UI + API at http://localhost:8999
+```
+
+`config.json` is the source of truth (engines, custom_frameworks, settings) and
+is deliberately not committed — it holds your machine's paths. The example
+starts with no engines; add them from the UI or by editing the file (§3).
+Verify the server is up:
+
+```bash
+curl -sf http://localhost:8999/api/engines >/dev/null && echo LocalMotion up
+```
+
+**Run as a service (recommended)**
+
+To keep LocalMotion running across reboots and restart it on failure, install
+the LaunchAgent. From the clone directory, point the plist template at your
+clone, then load it:
+
+```bash
+sed -i '' "s|__APP_DIR__|$PWD|g" com.engine-manager.plist
+mkdir -p logs
+cp com.engine-manager.plist ~/Library/LaunchAgents/
+launchctl load ~/Library/LaunchAgents/com.engine-manager.plist
+```
+
+The template runs `/opt/homebrew/bin/python3`; on Intel Macs or other Python
+installs, adjust the interpreter path in the plist too. Restart after code
+changes — **only** via the LaunchAgent, never a manual second copy:
+
+```bash
+rm -rf __pycache__
+launchctl kickstart -k gui/$(id -u)/com.engine-manager
+```
+
+Logs land in `logs/stdout.log` and `logs/stderr.log`.
+
+**Verify**
+
+1. `curl -sf http://localhost:8999/api/engines` returns JSON (health check).
+2. The UI at `http://localhost:8999` loads and shows engine/harness cards.
+3. Detected engines appear with live status; add any missing ones (§3).
+
+The rest of this skill covers operating a running instance: engines (§3),
+models & Modelfiles (§4), HuggingFace downloads (§5), harness registries (§6),
+harness lifecycle (§7), detection & tracking (§8), and troubleshooting (§9).
+
+## 2. Service basics
 
 | Item | Value |
 |---|---|
@@ -36,7 +102,7 @@ Health check:
 curl -sf http://localhost:8999/api/engines >/dev/null && echo LocalMotion up
 ```
 
-## 2. Engine lifecycle
+## 3. Engine lifecycle
 
 Engines are local inference servers (ollama, mlxlm, mlx-serve, llamacpp,
 kapitsa, prism, omlx, osaurus, or any custom one). Status detection uses process scan + port check +
@@ -96,7 +162,7 @@ Harnesses work the same way: `GET/POST /api/harnesses/{name}/removal-plan` and
 `.../remove-complete`. Deletion is guarded to the `~`, `/Volumes` and
 `/Applications` roots, and every removal is logged to `tools/removal-log.txt`.
 
-## 3. Models & Modelfiles
+## 4. Models & Modelfiles
 
 Each engine card lists models with status `loaded` / `available` / `error`.
 
@@ -122,7 +188,7 @@ created from a local Modelfile:
    → runs `ollama create` under the hood.
 3. Verify: `GET /api/frameworks/ollama` should list the model.
 
-## 4. HuggingFace download depot
+## 5. HuggingFace download depot
 
 | Action | Call |
 |---|---|
@@ -140,7 +206,7 @@ Download location setting:
 - `PUT /api/settings` body `{"hf_download_root": "/Volumes/..."}` — must be an
   absolute path under `/Volumes/`; the internal disk is refused by design.
 
-## 5. Frameworks (harness registries)
+## 6. Frameworks (harness registries)
 
 "Frameworks" are the agent/harness registries a model can be added to.
 Detected where present: **Pi**, **OpenLMX**, **Ollama** — plus **OpenMausBot**
@@ -157,7 +223,7 @@ via an explicit config-file path.
 | Add custom harness | `POST /api/frameworks/custom` body `{"name": "my-agent", "display_name": "My Agent", "config_path": "/abs/path/config.json"}` |
 | Remove custom harness | `DELETE /api/frameworks/custom/{fw}` (config file untouched) |
 
-## 6. Harness lifecycle (Pi + OpenMausBot)
+## 7. Harness lifecycle (Pi + OpenMausBot)
 
 The Harnesses section starts/stops lifecycle services — currently the **Pi
 Mobile gateway** and the **OpenMausBot app**.
@@ -172,7 +238,7 @@ Mobile gateway** and the **OpenMausBot app**.
 launchd restart it instantly. Keep the Pi gateway healthy: after any harness
 operation, re-check `GET /api/harnesses` and confirm `running: true` for pi.
 
-## 7. Detection & Tracking
+## 8. Detection & Tracking
 
 The Detection panel (UI button **◉ Detection**, or open
 `http://localhost:8999/#catalog`) manages what LocalMotion tracks. Every known
@@ -198,21 +264,21 @@ Behavior notes:
 - Hidden / untracked state lives in `config.json` under `settings.catalog`;
   the main engine/harness panes respect it.
 
-## 8. Troubleshooting
+## 9. Troubleshooting
 
 - **Manager not responding**: `launchctl list | grep engine-manager`; check
-  `logs/stderr.log`; restart with the kickstart command in §1.
+  `logs/stderr.log`; restart with the kickstart command in §2.
 - **Engine stuck "starting"**: status comes from port/process checks; wait one
   refresh cycle (UI polls every 2 s), then `POST .../restart`.
 - **Stop hit the wrong process**: should be impossible — stops are PID-based.
   If it happens, report it; do not paper over it.
 - **Download rejected**: `hf_download_root` must be under `/Volumes/`.
 - **ollama create failed**: check the Modelfile path exists and the `FROM`
-  file is present; re-run the POST from §3.
+  file is present; re-run the POST from §4.
 - **config.json corruption**: restore from `tools/config.json.bak-*` (backups
   are taken before edits by convention).
 
-## 9. Ground rules for agents
+## 10. Ground rules for agents
 
 1. Design/visual changes must not alter any endpoint, payload or behavior.
 2. Back up every changed file to `tools/` (`<file>.bak-<UTC timestamp>`) first.

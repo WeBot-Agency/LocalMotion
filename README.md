@@ -177,12 +177,18 @@ Runtime state lives outside the repo and outside config: the download
 registry and Modelfiles under `~/.engine-manager/`, and the removal log at
 `tools/removal-log.txt`.
 
-## Agent skill
+## Have your agent do it
 
-Point any AI agent at [`docs/agent-skill.md`](docs/agent-skill.md): it
-documents the full local API — service basics and restart procedure, engine
-add/edit/remove, Modelfiles and the `ollama create` flow, HuggingFace
-downloads, harness registration and lifecycle, and troubleshooting.
+Hand your AI agent this repository, the same way you would any other GitHub
+project. [`docs/agent-skill.md`](docs/agent-skill.md) carries the detailed
+setup — install, first run, and LaunchAgent service install — plus the full
+operations API, so your agent can get LocalMotion running and then manage
+every engine, model, and harness for you over the local HTTP API.
+
+A one-line prompt is enough:
+
+> "Go to https://github.com/WeBot-Agency/LocalMotion, read the README and
+> docs/agent-skill.md, and get LocalMotion running for me."
 
 ## API overview
 
